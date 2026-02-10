@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: botarena_db
+    environment:
+      POSTGRES_USER: botarena
+      POSTGRES_PASSWORD: botarena_secret
+      POSTGRES_DB: botarena
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U botarena" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis for WebSocket pub/sub and caching
+  redis:
+    image: redis:7-alpine
+    container_name: botarena_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend
+  backend:
+    build: ./backend
+    container_name: botarena_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://botarena:botarena_secret@db:5432/botarena
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - bot_repos:/app/bot_repos
+    restart: unless-stopped
+
+  # React Frontend
+  frontend:
+    build: ./frontend
+    container_name: botarena_frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Ollama for LLM-powered bots
+  ollama:
+    image: ollama/ollama
+    container_name: botarena_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    # After starting, run: docker exec -it botarena_ollama ollama pull llama3.2
+
+volumes:
+  postgres_data:
+  bot_repos:
+  ollama_data:
